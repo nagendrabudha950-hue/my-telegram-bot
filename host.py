@@ -53,7 +53,10 @@ def keep_alive():
 # --- Configuration FROM .env FILE ---
 # --- CONFIGURATION (NORMAL / NO ENV) ---
 
-TOKEN = "9276274635:AAE0f8LPOrO1fy595_RbSU17ibGdhuOOx7g" #BOT TOKEN
+# Secrets come from environment variables; popped so uploaded scripts do not inherit them
+TOKEN = os.environ.pop("BOT_TOKEN", "").strip()
+if not TOKEN:
+    sys.exit("BOT_TOKEN is not set. Add it to the service variables.")
 OWNER_ID = 8388115033                            # OWNER USER ID
 ADMIN_ID = 8388115033                              # ADMIN USER ID
 YOUR_USERNAME = "NagendraOwnerBack"                                # OWNER USERNAME (without @)
@@ -172,7 +175,7 @@ def ibtn(label, key=None, callback_data=None, url=None):
 # 💳 ZAPUPI PAYMENT GATEWAY SETTINGS
 # =====================================================================
 ZAPUPI_BASE = "https://pay.zapupi.com/api"
-ZAPUPI_API_KEY = "zap2ca3d8044714a2fa4253ed658c87e708"  # zap_xxxxxxxxxxxx
+ZAPUPI_API_KEY = os.environ.pop("ZAPUPI_API_KEY", "").strip()
 ZAPUPI_REDIRECT_URL = "https://t.me/NexaXHostingbot"
 ZAPUPI_SEND_JSON = False          # True = JSON body bhejo, False = form-data
 PAYMENT_POLL_SECONDS = 15         # pending orders har itne second me auto-check hote hain
