@@ -5600,6 +5600,58 @@ def process_reject_zip(call):
     except Exception as e:
         logger.error(f"Failed to notify user {user_id}: {e}")
 
+# --- Memory Guard ---
+# The container is OOM-killed (taking the whole bot down) when hosted scripts
+# use up its memory, so stop the largest script before that happens.
+MEMORY_LIMIT_MB = int(os.getenv('MEMORY_LIMIT_MB', 1000))
+MEMORY_GUARD_PERCENT = int(os.getenv('MEMORY_GUARD_PERCENT', 92))
+
+def _rss(pid):
+    """Resident memory of a process and all its children, in bytes."""
+    try:
+        parent = psutil.Process(pid)
+        procs = [parent] + parent.children(recursive=True)
+    except psutil.Error:
+        return 0
+    total = 0
+    for p in procs:
+        try:
+            total += p.memory_info().rss
+        except psutil.Error:
+            pass
+    return total
+
+def check_memory():
+    """Stop the largest hosted script if the bot and its scripts are near the limit."""
+    used = _rss(os.getpid())
+    if used < MEMORY_LIMIT_MB * 1_000_000 * MEMORY_GUARD_PERCENT / 100:
+        return
+    sizes = {key: _rss(info['process'].pid) for key, info in list(bot_scripts.items())}
+    if not sizes:
+        return
+    key = max(sizes, key=sizes.get)
+    info = bot_scripts.pop(key, None)
+    if not info:
+        return
+    logger.warning(f"Memory guard: {used // 1_000_000} MB of {MEMORY_LIMIT_MB} MB used. "
+                   f"Stopping {key} ({sizes[key] // 1_000_000} MB).")
+    kill_process_tree(info)
+    text = (f"⚠️ Your script '{info['file_name']}' was stopped: the server was running out of memory "
+            f"and it was using the most ({sizes[key] // 1_000_000} MB).")
+    for chat_id in {info['chat_id'], info['script_owner_id']}:
+        try:
+            bot.send_message(chat_id, text)
+        except Exception as e:
+            logger.error(f"Memory guard: could not notify {chat_id}: {e}")
+
+def memory_guard():
+    while True:
+        try:
+            check_memory()
+        except Exception as e:
+            logger.error(f"Memory guard error: {e}", exc_info=True)
+        time.sleep(2)
+
 # --- Cleanup Function ---
 def cleanup():
     logger.warning("Shutdown. Cleaning up processes...")
@@ -5620,6 +5672,7 @@ if __name__ == '__main__':
                 f"🚫 Banned Users: {len(banned_users)}\n📢 Mandatory Channels: {len(mandatory_channels)}\n" + "="*50)
     keep_alive()
     threading.Thread(target=payment_poller, daemon=True).start()
+    threading.Thread(target=memory_guard, daemon=True).start()
     logger.info("🚀 Starting polling...")
     while True:
         try:
